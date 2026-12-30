@@ -8,12 +8,22 @@ const adminStore = require('./admin_store');
 // Lazy require (evita dependência circular)
 let _flow2 = null;
 let _painel4 = null;
+let _painel4Tentou = false;
+
 function getFlow2() {
   if (!_flow2) { try { _flow2 = require('./membro_flow_2'); } catch (_) {} }
   return _flow2;
 }
+
 function getPainel4() {
-  if (!_painel4) { try { _painel4 = require('./painel_flow_4'); } catch (_) {} }
+  if (!_painel4Tentou) {
+    _painel4Tentou = true;
+    try {
+      _painel4 = require('./painel_flow_4');
+    } catch (_) {
+      try { _painel4 = require('./membro_flow_4'); } catch (_) {}
+    }
+  }
   return _painel4;
 }
 
