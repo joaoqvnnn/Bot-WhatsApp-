@@ -1,6 +1,6 @@
 // membro_flow_1.js
 // ============================================================================
-// FLUXO 1 — PONTO DE ENTRADA PRINCIPAL DO BOT
+// FLUXO 1 — PONTO DE ENTRADA PRINCIPAL DO BOT (SEM PAINÉIS)
 // ============================================================================
 
 const dns = require('dns');
@@ -32,20 +32,6 @@ const flow6 = require('./membro_flow_6');
 
 // Admin
 const adminStore = require('./admin_store');
-
-function safeRequire(mod) {
-  try { return require(mod); }
-  catch (e) {
-    console.warn(`[BOOT] Falha ao carregar ${mod}: ${e.code || e.message}`);
-    return null;
-  }
-}
-const painel1 = safeRequire('./painel_flow_1');
-const painel2 = safeRequire('./painel_flow_2');
-const painel3 = safeRequire('./painel_flow_3');
-const painel4 = safeRequire('./painel_flow_4');
-const painel5 = safeRequire('./painel_flow_5');
-const painel6 = safeRequire('./painel_flow_6');
 
 // ============================================================================
 // AMBIENTE
@@ -237,7 +223,6 @@ function criarRegistroUsuario(userJid, pushName = 'Usuário') {
 function obterUsuarioComBonus(userJid, pushName = 'Usuário') {
   if (!usuarios.has(userJid)) {
     const novo = criarRegistroUsuario(userJid, pushName);
-    try { painel3?.aplicarBonusRegistro?.(novo); } catch (_) {}
     usuarios.set(userJid, novo);
     try { adminStore.registrarUsuario(); } catch (_) {}
   }
@@ -505,15 +490,13 @@ async function verificarParticipacao(sock, identidades, usuario = null) {
 // BOTÕES
 // ============================================================================
 function btnReply(text, id) {
-  const label = painel4?.obterLabelBotao?.(id, text) || text;
-  const params = JSON.stringify({ display_text: label, id });
-  return { type: 'quick_reply', name: 'quick_reply', text: label, id, buttonParamsJson: params, paramsJson: params };
+  const params = JSON.stringify({ display_text: text, id });
+  return { type: 'quick_reply', name: 'quick_reply', text, id, buttonParamsJson: params, paramsJson: params };
 }
 
 function btnUrl(text, url) {
-  const label = painel4?.obterLabelBotao?.(text, text) || text;
-  const params = JSON.stringify({ display_text: label, url, merchant_url: url });
-  return { type: 'cta_url', name: 'cta_url', text: label, url, buttonParamsJson: params, paramsJson: params };
+  const params = JSON.stringify({ display_text: text, url, merchant_url: url });
+  return { type: 'cta_url', name: 'cta_url', text, url, buttonParamsJson: params, paramsJson: params };
 }
 
 function montarBotoesAcesso() {
@@ -576,10 +559,10 @@ async function rotearMensagem(sock, jid, userJid, identidades, buttonId, texto, 
   if (buttonId === 'menu_principal') return enviarMenuPrincipal(sock, jid, usuario);
 
   if (buttonId === 'menu_adicionar_saldo' || (buttonId && buttonId.startsWith('pix_')) || buttonId === 'menu_pix') {
-    return flow2.processarFluxoAdicionarSaldo(sock, jid, userJid, buttonId, texto, msgKey);
+    return flow2.processarFluxoAdicionarSaldo(sock, jid, userJid, buttonId, texto, usuario);
   }
   if (!buttonId && texto && flow2.estadosUsuario?.get?.(userJid)?.aguardandoValor) {
-    return flow2.processarFluxoAdicionarSaldo(sock, jid, userJid, null, texto, msgKey);
+    return flow2.processarFluxoAdicionarSaldo(sock, jid, userJid, null, texto, usuario);
   }
 
   if (buttonId === 'menu_assinaturas' || (buttonId && buttonId.startsWith('premium_'))) {
@@ -649,12 +632,6 @@ async function processarMensagem(sock, msg) {
       return;
     }
 
-    if (painel6?.botVencido?.()) {
-      try { await sock.sendMessage(jid, { text: `⚠️ *BOT EXPIRADO*\n\nExpirou em ${painel6.textoVencimento?.() || '-'}.` }); } catch (_) {}
-      try { await sock.sendPresenceUpdate('paused', jid); } catch (_) {}
-      return;
-    }
-
     const adminCfg = adminStore.getConfig();
     if (adminCfg?.loja?.manutencao) {
       try { await sock.sendMessage(jid, { text: adminCfg.loja.mensagemManutencao || '🛠️ Em manutenção.' }); } catch (_) {}
@@ -712,7 +689,6 @@ async function processarMensagem(sock, msg) {
 
   } catch (error) {
     console.error('[PROCESSAR MENSAGEM] Erro:', error);
-    try { painel6?.logar?.('erro', error.message); } catch (_) {}
     try {
       const jid = msg?.key?.remoteJid;
       if (jid) {
@@ -774,11 +750,9 @@ async function iniciarBot() {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.log(`[CONEXÃO] Fechada. Código: ${statusCode}. Reconectar: ${shouldReconnect}`);
-      try { painel6?.logar?.('conexao', `Desconectado (${statusCode || '?'})`); } catch (_) {}
       if (shouldReconnect) setTimeout(() => iniciarBot(), CONFIG.RECONNECT_DELAY_MS);
     } else if (connection === 'open') {
       console.log(`✅ [CONEXÃO] Conectado como ${sock.user?.name || 'Bot'}`);
-      try { painel6?.logar?.('conexao', `Conectado como ${sock.user?.name || 'Bot'}`); } catch (_) {}
       if (tgBot && OWNER_TELEGRAM_ID) {
         tgBot.telegram.sendMessage(OWNER_TELEGRAM_ID, '✅ *WhatsApp conectado!*', { parse_mode: 'Markdown' }).catch(() => {});
       }
@@ -838,7 +812,6 @@ function encontrarUsuarioPorNumero(numero) {
   return null;
 }
 
-// Parser flexível para /addsaldo (junta número quebrado em linhas)
 function parseNumeroValor(rawText, cmd) {
   const raw = String(rawText || '').replace(new RegExp(`^\\/${cmd}\\b`, 'i'), '').trim();
   const tokens = raw.split(/[\s\n\r]+/).filter(Boolean);
@@ -847,7 +820,6 @@ function parseNumeroValor(rawText, cmd) {
   let numero = tokens[0].replace(/\D/g, '');
   let i = 1;
 
-  // Junta dígitos quebrados (ex: 55449956422 + 7 -> 554499564227)
   while (i < tokens.length - 1 && /^\d+$/.test(tokens[i]) && numero.length < 12) {
     const prox = tokens[i];
     if (numero.length + prox.length <= 13) {
@@ -865,20 +837,12 @@ function parseNumeroValor(rawText, cmd) {
 function registrarHandlersTelegram(bot) {
   bot.start((ctx) => {
     if (!isAdminTelegram(ctx)) {
-      return ctx.reply(
-        `🤖 *Doguinha Store Bot*\n\nVocê não é administrador. Use /myid para descobrir seu ID.`,
-        { parse_mode: 'Markdown' }
-      );
+      return ctx.reply(`🤖 *Doguinha Store Bot*\n\nVocê não é administrador. Use /myid para descobrir seu ID.`, { parse_mode: 'Markdown' });
     }
-
-    const kb = Markup.inlineKeyboard([
-      [Markup.button.callback('📊 Abrir Painel Admin', 'admin:home')],
-    ]);
 
     ctx.reply(
       `🤖 *Doguinha Store Bot — Admin*\n\n` +
-      `Use o botão abaixo ou os comandos:\n` +
-      `• \`/admin\` — abrir painel\n` +
+      `Comandos disponíveis:\n` +
       `• \`/pair 554499564227\` — parear WhatsApp\n` +
       `• \`/addsaldo 554499564227 50\` — adicionar saldo\n` +
       `• \`/setsaldo 554499564227 100\` — definir saldo\n` +
@@ -887,7 +851,7 @@ function registrarHandlersTelegram(bot) {
       `• \`/status\` — status\n` +
       `• \`/ping\` — ping rápido\n` +
       `• \`/myid\` — seu Telegram ID`,
-      { parse_mode: 'Markdown', ...kb }
+      { parse_mode: 'Markdown' }
     );
   });
 
@@ -912,7 +876,6 @@ function registrarHandlersTelegram(bot) {
     await ctx.reply(`✅ Link de *${produto.nome}*:\n${url}`, { parse_mode: 'Markdown' });
   });
 
-  // /addsaldo flexível
   bot.hears(/^\/addsaldo\b/i, async (ctx) => {
     if (!isAdminTelegram(ctx)) return ctx.reply('⛔');
     const { numero, valor } = parseNumeroValor(ctx.message.text, 'addsaldo');
@@ -958,7 +921,6 @@ function registrarHandlersTelegram(bot) {
     } catch (_) {}
   });
 
-  // /setsaldo flexível
   bot.hears(/^\/setsaldo\b/i, async (ctx) => {
     if (!isAdminTelegram(ctx)) return ctx.reply('⛔');
     const { numero, valor } = parseNumeroValor(ctx.message.text, 'setsaldo');
@@ -1121,37 +1083,6 @@ async function iniciarTelegramBot() {
 
     registrarHandlersTelegram(bot);
 
-    const helpersAdmin = {
-      OWNER_TELEGRAM_ID,
-      OWNER_WHATSAPP_NUMBER,
-      getSock: () => sockGlobal,
-      getTgBot: () => tgBot,
-      getUsuarios: () => usuarios,
-      getUsuariosPorNumero: () => usuariosPorNumero,
-      salvarUsuarios,
-      reiniciarBot: () => { console.log('[ADMIN] Reiniciando...'); setTimeout(() => process.exit(0), 500); },
-    };
-
-    const registrarPainel = (nome, mod) => {
-      if (!mod || typeof mod.registrar !== 'function') {
-        console.warn(`[PAINEL] ${nome} ausente — pulando.`);
-        return;
-      }
-      try {
-        mod.registrar(bot, helpersAdmin);
-        console.log(`[PAINEL] ${nome} registrado ✅`);
-      } catch (e) {
-        console.error(`[PAINEL] Erro em ${nome}:`, e.message);
-      }
-    };
-
-    registrarPainel('painel1', painel1);
-    registrarPainel('painel2', painel2);
-    registrarPainel('painel3', painel3);
-    registrarPainel('painel4', painel4);
-    registrarPainel('painel5', painel5);
-    registrarPainel('painel6', painel6);
-
     bot.catch((err) => console.error('[TELEGRAM] Erro handler:', err?.message || err));
 
     bot.launch({ dropPendingUpdates: true }).catch((err) => {
@@ -1214,10 +1145,6 @@ async function boot() {
   carregarUsuarios();
   carregarConfigLinks();
 
-  try { painel2?.aplicarProdutosNoFlow3?.(); } catch (_) {}
-  try { painel3?.sincronizarComFluxos?.(); } catch (_) {}
-  try { painel4?.sincronizarComFluxos?.(); } catch (_) {}
-
   iniciarServidorHttp();
 
   iniciarBot().catch((err) => {
@@ -1228,11 +1155,6 @@ async function boot() {
   iniciarTelegramBot().catch((err) => {
     console.error('[BOOT] Erro Telegram:', err?.message || err);
   });
-
-  setTimeout(() => {
-    try { painel5?.iniciarScheduler?.(); } catch (_) {}
-    try { painel6?.iniciarRotinas?.(); } catch (_) {}
-  }, 3000);
 
   setTimeout(async () => {
     if (!tgBot || !OWNER_TELEGRAM_ID) return;
@@ -1247,8 +1169,8 @@ async function boot() {
       } else {
         await tgBot.telegram.sendMessage(
           OWNER_TELEGRAM_ID,
-          `✅ *Bot conectado!*\n\nUse /admin ou toque no botão para abrir o painel.`,
-          { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('📊 Abrir Painel Admin', 'admin:home')]]) }
+          `✅ *Bot conectado!*`,
+          { parse_mode: 'Markdown' }
         );
       }
     } catch (_) {}
@@ -1263,7 +1185,7 @@ if (require.main === module) {
 }
 
 // ============================================================================
-// EXPORTS (mutando o objeto para não quebrar referências circulares)
+// EXPORTS
 // ============================================================================
 Object.assign(module.exports, {
   iniciarBot,
